@@ -1,4 +1,8 @@
-"""`eval-harness run` — execute a test suite and produce a markdown report."""
+"""`eval-harness run` —— 执行测试套件，生成 Markdown 报告。
+
+完整流程:
+  YAML 文件 → load_suite() → Runner.run() → generate_markdown() → 写入 report.md
+"""
 
 from __future__ import annotations
 
@@ -11,8 +15,8 @@ from rich.console import Console
 from rich.table import Table
 
 from eval_harness.engine.runner import Runner
+from eval_harness.io.yaml_loader import load_suite
 from eval_harness.report.markdown import generate_markdown
-from eval_harness.testcase.loader import load_suite
 
 console = Console()
 
@@ -20,49 +24,48 @@ console = Console()
 def run(
     suite_path: Annotated[
         str,
-        typer.Argument(help="Path to the YAML test suite file"),
+        typer.Argument(help="YAML 测试套件文件路径"),
     ],
     output_dir: Annotated[
         str,
-        typer.Option("--output", "-o", help="Output directory for reports"),
+        typer.Option("--output", "-o", help="报告输出目录"),
     ] = "data/reports",
     judge_model: Annotated[
         str,
-        typer.Option("--judge-model", help="Model to use for LLM-as-Judge evaluation"),
+        typer.Option("--judge-model", help="LLM-as-Judge 评审所用的模型"),
     ] = "gpt-4o",
 ) -> None:
-    """Run a test suite against an LLM and produce a markdown report.
+    """执行测试套件，在终端显示结果并生成 Markdown 报告。
 
-    \b
-    Example:
+    示例:
         eval-harness run data/datasets/sample/chatbot-quality.yaml
-        eval-harness run suite.yaml -o ./my-reports --judge-model gpt-4o-mini
+        eval-harness run suite.yaml -o ./reports --judge-model gpt-4o-mini
     """
-    # 1. Load
+    # 1. 加载 YAML
     suite_path_obj = Path(suite_path)
     if not suite_path_obj.exists():
-        console.print(f"[red]Error:[/red] File not found: {suite_path}")
+        console.print(f"[red]错误:[/red] 文件不存在: {suite_path}")
         raise typer.Exit(code=1)
 
-    console.print(f"[dim]Loading test suite:[/dim] {suite_path_obj}")
+    console.print(f"[dim]加载测试套件:[/dim] {suite_path_obj}")
     suite = load_suite(suite_path_obj)
 
     console.print(
-        f"[dim]Suite: {suite.name} | Model: {suite.model} | "
-        f"Cases: {len(suite.cases)}[/dim]"
+        f"[dim]套件: {suite.name} | 模型: {suite.model} | "
+        f"用例数: {len(suite.cases)}[/dim]"
     )
 
-    # 2. Run
-    console.print("\n[bold cyan]Running evaluations...[/bold cyan]\n")
+    # 2. 执行
+    console.print("\n[bold cyan]正在执行评测...[/bold cyan]\n")
     runner = Runner(suite=suite, judge_model=judge_model)
     result = runner.run()
 
-    # 3. Print live summary table
-    table = Table(title="Suite Results")
+    # 3. 终端实时结果表格
+    table = Table(title="套件结果")
     table.add_column("#", style="dim")
-    table.add_column("Case")
-    table.add_column("Score")
-    table.add_column("Status")
+    table.add_column("用例")
+    table.add_column("分数")
+    table.add_column("状态")
 
     for i, cr in enumerate(result.case_results, 1):
         status = "[green]PASS[/green]" if cr.passed else "[red]FAIL[/red]"
@@ -70,15 +73,15 @@ def run(
 
     console.print(table)
     console.print(
-        f"\n[bold]Overall:[/bold] {result.overall_score:.2f}  "
-        f"Pass: {result.passed_count}/{result.total_count} "
+        f"\n[bold]总分:[/bold] {result.overall_score:.2f}  "
+        f"通过: {result.passed_count}/{result.total_count} "
         f"({result.pass_rate:.0%})"
     )
 
-    # 4. Generate markdown report
+    # 4. 生成 Markdown 报告
     md_content = generate_markdown(result)
 
-    # 5. Write report
+    # 5. 写入报告文件（按时间戳分目录）
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
     report_dir = Path(output_dir) / timestamp
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -86,8 +89,8 @@ def run(
     report_path = report_dir / "report.md"
     report_path.write_text(md_content, encoding="utf-8")
 
-    console.print(f"\n[green]Report saved:[/green] {report_path}")
+    console.print(f"\n[green]报告已保存:[/green] {report_path}")
 
-    # 6. Exit with non-zero if any case failed (for CI)
+    # 6. 有任何用例失败 → 退出码 2（CI 可用此判断）
     if result.passed_count < result.total_count:
         raise typer.Exit(code=2)

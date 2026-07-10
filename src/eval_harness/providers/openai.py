@@ -1,4 +1,10 @@
-"""OpenAI provider implementation — with retry and timeout."""
+"""OpenAI Provider —— 封装 OpenAI API 调用，内置指数退避重试。
+
+重试策略：
+  - 次数: 3 次
+  - 退避: 1s → 2s → 4s（最长 30s）
+  - 覆盖: 429 (限流) / 超时 / 连接失败 / 5xx 服务端错误
+"""
 
 from __future__ import annotations
 
@@ -6,7 +12,6 @@ import logging
 import os
 
 from openai import (
-    APIError,
     APIConnectionError,
     APITimeoutError,
     InternalServerError,
@@ -25,20 +30,19 @@ from .base import BaseProvider
 
 logger = logging.getLogger(__name__)
 
-# Retryable exceptions — transient failures that resolve on retry.
+# 可重试异常 —— 网络层面的瞬时故障，重试大概率恢复
 RETRYABLE_EXCEPTIONS = (
-    RateLimitError,         # 429 — too many requests
-    APITimeoutError,        # Request timed out
-    APIConnectionError,     # Network-level failure
-    InternalServerError,    # 500 — OpenAI-side blip
+    RateLimitError,          # 429 — 请求过于频繁
+    APITimeoutError,         # 请求超时
+    APIConnectionError,      # 网络连接失败
+    InternalServerError,     # 500 — OpenAI 服务端瞬态错误
 )
 
 
 class OpenAIProvider(BaseProvider):
-    """Calls the OpenAI chat completions API.
+    """OpenAI chat completions API 适配器。
 
-    Built-in retry: exponential backoff over 3 attempts,
-    covering rate limits, timeouts, connection errors, and 5xx.
+    内置重试: 指数退避，最多 3 次，覆盖限流/超时/连接/5xx。
     """
 
     name = "openai"
@@ -49,10 +53,11 @@ class OpenAIProvider(BaseProvider):
         base_url: str | None = None,
         max_retries: int = 3,
     ):
+        # max_retries=0: 关闭 OpenAI SDK 自带重试，由 tenacity 统一管理
         self._client = OpenAI(
             api_key=api_key or os.getenv("OPENAI_API_KEY"),
             base_url=base_url or os.getenv("OPENAI_BASE_URL"),
-            max_retries=0,  # We handle retries ourselves via tenacity
+            max_retries=0,
         )
         self._max_retries = max_retries
 
@@ -62,6 +67,16 @@ class OpenAIProvider(BaseProvider):
         model: str = "gpt-4o",
         **kwargs,
     ) -> str:
+        """发送消息并返回 LLM 回复（带重试）。
+
+        Args:
+            messages: 聊天消息列表。
+            model: 模型名称。
+            **kwargs: 传递给 API 的额外参数（temperature、max_tokens 等）。
+
+        Returns:
+            LLM 文本回复。
+        """
         return self._complete_with_retry(
             messages=messages,
             model=model,
@@ -83,6 +98,7 @@ class OpenAIProvider(BaseProvider):
         model: str,
         **kwargs,
     ) -> str:
+        """实际的 API 调用（被 @retry 装饰器包裹）。"""
         response = self._client.chat.completions.create(
             model=model,
             messages=messages,  # type: ignore[arg-type]

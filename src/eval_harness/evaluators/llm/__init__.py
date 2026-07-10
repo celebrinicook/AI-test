@@ -1,4 +1,4 @@
-"""LLM-based evaluators."""
+"""LLM 类评委。"""
 
 from .judge import LLMJudgeEvaluator
 

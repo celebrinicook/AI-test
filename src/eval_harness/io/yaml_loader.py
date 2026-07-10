@@ -1,4 +1,7 @@
-"""YAML test suite loader."""
+"""YAML 测试套件加载器。
+
+读取 YAML 文件 → 解析 → 组装成 TestSuite 对象返回。
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from .suite import (
+from eval_harness.model.suite import (
     EvaluatorConfig,
     Message,
     TestCase,
@@ -16,17 +19,17 @@ from .suite import (
 
 
 def load_suite(path: str | Path) -> TestSuite:
-    """Load a test suite from a YAML file.
+    """从 YAML 文件加载测试套件。
 
     Args:
-        path: Path to a `.yaml` or `.yml` file.
+        path: YAML 文件路径。
 
     Returns:
-        A fully-parsed TestSuite.
+        解析后的 TestSuite 对象。
 
     Raises:
-        FileNotFoundError: If the file doesn't exist.
-        ValueError: If the YAML is malformed or missing required fields.
+        FileNotFoundError: 文件不存在。
+        ValueError: YAML 格式不合法或缺少必填字段。
     """
     file_path = Path(path)
     if not file_path.exists():
@@ -36,10 +39,12 @@ def load_suite(path: str | Path) -> TestSuite:
         raw = yaml.safe_load(f)
 
     if not isinstance(raw, dict):
-        raise ValueError(f"Expected a YAML mapping at top level, got {type(raw).__name__}")
+        raise ValueError(
+            f"顶层必须是 YAML 字典，实际类型: {type(raw).__name__}"
+        )
 
     if "suite" not in raw:
-        raise ValueError("Missing required top-level key: 'suite'")
+        raise ValueError("缺少必填顶层字段: 'suite'")
 
     suite_name = str(raw["suite"])
     model = str(raw.get("model", ""))
@@ -49,12 +54,14 @@ def load_suite(path: str | Path) -> TestSuite:
     cases: list[TestCase] = []
     for i, case_raw in enumerate(raw.get("cases", [])):
         if not isinstance(case_raw, dict):
-            raise ValueError(f"Case #{i}: expected a mapping, got {type(case_raw).__name__}")
+            raise ValueError(
+                f"cases[{i}]: 必须是字典，实际类型: {type(case_raw).__name__}"
+            )
 
-        # --- input ---
+        # ---- 解析 input ----
         input_raw = case_raw.get("input", {})
         if isinstance(input_raw, str):
-            # Shorthand: plain string becomes a single user message
+            # 简写: 纯字符串 → 单条 user 消息
             messages = [Message(role="user", content=input_raw)]
             system = None
             context_docs: list[str] = []
@@ -66,7 +73,7 @@ def load_suite(path: str | Path) -> TestSuite:
             system = input_raw.get("system")
             context_docs = input_raw.get("context_docs", [])
         else:
-            raise ValueError(f"Case #{i}: 'input' must be str or mapping")
+            raise ValueError(f"cases[{i}]: 'input' 必须是字符串或字典")
 
         test_input = TestInput(
             messages=messages,
@@ -74,12 +81,13 @@ def load_suite(path: str | Path) -> TestSuite:
             context_docs=context_docs,
         )
 
-        # --- evaluators ---
+        # ---- 解析 evaluators ----
         evaluators: list[EvaluatorConfig] = []
         for j, ev_raw in enumerate(case_raw.get("evaluators", [])):
             if not isinstance(ev_raw, dict):
                 raise ValueError(
-                    f"Case #{i}: evaluator #{j}: expected mapping, got {type(ev_raw).__name__}"
+                    f"cases[{i}]: evaluator[{j}] 必须是字典，"
+                    f"实际类型: {type(ev_raw).__name__}"
                 )
             evaluators.append(
                 EvaluatorConfig(

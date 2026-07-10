@@ -1,27 +1,27 @@
-"""Tests for YAML test suite loader."""
+"""测试: YAML 测试套件加载器。"""
 
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from eval_harness.testcase.loader import load_suite
+from eval_harness.io.yaml_loader import load_suite
 
 
 def test_load_minimal_suite():
-    """A minimal suite with one case and shorthand string input."""
+    """最简套件: 一个用例 + 字符串简写输入。"""
     yaml_content = """\
-suite: "Minimal Test"
+suite: "最小测试"
 model: "gpt-4o"
 provider: "openai"
 cases:
-  - name: "hello"
+  - name: "你好"
     input: "Hello, world!"
-    expected: "A friendly greeting"
+    expected: "应友好回复"
     evaluators:
       - type: llm-judge
         params:
-          rubric: "Is the response friendly?"
+          rubric: "回复是否友好？"
         threshold: 0.5
 """
     with tempfile.NamedTemporaryFile(
@@ -32,17 +32,17 @@ cases:
 
     try:
         suite = load_suite(tmp_path)
-        assert suite.name == "Minimal Test"
+        assert suite.name == "最小测试"
         assert suite.model == "gpt-4o"
         assert suite.provider == "openai"
         assert len(suite.cases) == 1
 
         case = suite.cases[0]
-        assert case.name == "hello"
+        assert case.name == "你好"
         assert len(case.input.messages) == 1
         assert case.input.messages[0].role == "user"
         assert case.input.messages[0].content == "Hello, world!"
-        assert case.expected == "A friendly greeting"
+        assert case.expected == "应友好回复"
         assert len(case.evaluators) == 1
         assert case.evaluators[0].type == "llm-judge"
         assert case.evaluators[0].threshold == 0.5
@@ -51,22 +51,22 @@ cases:
 
 
 def test_load_messages_input():
-    """Input as a list of messages (not shorthand string)."""
+    """多轮对话输入（非简写字符串）。"""
     yaml_content = """\
-suite: "Messages Test"
+suite: "多轮测试"
 model: "gpt-4o"
 provider: "openai"
 cases:
-  - name: "multi-turn"
+  - name: "多轮"
     input:
       messages:
         - role: system
-          content: "You are a helpful assistant."
+          content: "你是一个有帮助的助手。"
         - role: user
-          content: "What is 2+2?"
+          content: "1+1 等于几？"
       context_docs:
-        - "Math is fun."
-    expected: "The answer should be 4"
+        - "数学很有趣。"
+    expected: "答案应为 2"
     evaluators: []
 """
     with tempfile.NamedTemporaryFile(
@@ -80,20 +80,20 @@ cases:
         case = suite.cases[0]
         assert len(case.input.messages) == 2
         assert case.input.messages[0].role == "system"
-        assert case.input.messages[1].content == "What is 2+2?"
-        assert case.input.context_docs == ["Math is fun."]
+        assert case.input.messages[1].content == "1+1 等于几？"
+        assert case.input.context_docs == ["数学很有趣。"]
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
 
 def test_load_missing_file():
-    """Loading a nonexistent file should raise FileNotFoundError."""
+    """不存在的文件应抛出 FileNotFoundError。"""
     with pytest.raises(FileNotFoundError, match="not found"):
         load_suite("/nonexistent/path/suite.yaml")
 
 
 def test_load_missing_suite_key():
-    """YAML without 'suite' key should raise ValueError."""
+    """顶层缺少 'suite' 键应抛出 ValueError。"""
     yaml_content = "model: gpt-4o\ncases: []\n"
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".yaml", delete=False, encoding="utf-8"
@@ -102,7 +102,7 @@ def test_load_missing_suite_key():
         tmp_path = f.name
 
     try:
-        with pytest.raises(ValueError, match="Missing required top-level key: 'suite'"):
+        with pytest.raises(ValueError, match="缺少必填顶层字段: 'suite'"):
             load_suite(tmp_path)
     finally:
         Path(tmp_path).unlink(missing_ok=True)

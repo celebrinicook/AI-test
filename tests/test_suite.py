@@ -1,39 +1,45 @@
-"""Tests for Pydantic test case / suite models."""
+"""测试: Pydantic 数据模型（校验、序列化、计算属性）。"""
 
 import pytest
 from pydantic import ValidationError
 
-from eval_harness.testcase.suite import (
-    CaseResult,
-    EvalResult,
+from eval_harness.model.suite import (
     EvaluatorConfig,
     Message,
-    SuiteResult,
     TestCase,
     TestInput,
     TestSuite,
 )
+from eval_harness.model.result import (
+    CaseResult,
+    EvalResult,
+    SuiteResult,
+)
 
 
 class TestMessage:
-    def test_valid_message(self):
-        msg = Message(role="user", content="hello")
+    """消息模型。"""
+
+    def test_正常消息(self):
+        msg = Message(role="user", content="你好")
         assert msg.role == "user"
-        assert msg.content == "hello"
+        assert msg.content == "你好"
 
 
 class TestTestInput:
-    def test_to_openai_messages_with_system(self):
+    """TestInput 模型及 to_openai_messages() 转换。"""
+
+    def test_含系统提示词的转换(self):
         ti = TestInput(
             messages=[Message(role="user", content="hi")],
-            system="You are helpful.",
+            system="你很有帮助。",
         )
         msgs = ti.to_openai_messages()
         assert len(msgs) == 2
-        assert msgs[0] == {"role": "system", "content": "You are helpful."}
+        assert msgs[0] == {"role": "system", "content": "你很有帮助。"}
         assert msgs[1] == {"role": "user", "content": "hi"}
 
-    def test_to_openai_messages_no_system(self):
+    def test_无系统提示词的转换(self):
         ti = TestInput(
             messages=[Message(role="user", content="hi")],
         )
@@ -41,36 +47,40 @@ class TestTestInput:
         assert len(msgs) == 1
         assert msgs[0] == {"role": "user", "content": "hi"}
 
-    def test_empty_messages(self):
+    def test_空消息(self):
         ti = TestInput()
         assert ti.to_openai_messages() == []
 
 
 class TestEvaluatorConfig:
-    def test_threshold_clamped(self):
+    """评委配置校验。"""
+
+    def test_阈值越界(self):
         with pytest.raises(ValidationError):
             EvaluatorConfig(type="test", threshold=1.5)
 
-    def test_default_threshold(self):
+    def test_默认阈值(self):
         cfg = EvaluatorConfig(type="test")
         assert cfg.threshold == 0.5
 
 
 class TestCaseResult:
-    def test_overall_score_average(self):
+    """CaseResult 模型。"""
+
+    def test_平均分计算(self):
         cr = CaseResult(
-            case_name="test",
+            case_name="测试",
             input=TestInput(),
-            actual_output="hello",
+            actual_output="你好",
             eval_results=[
                 EvalResult(
-                    evaluator_type="a",
+                    evaluator_type="评委A",
                     score=0.8,
                     passed=True,
                     threshold=0.5,
                 ),
                 EvalResult(
-                    evaluator_type="b",
+                    evaluator_type="评委B",
                     score=0.4,
                     passed=False,
                     threshold=0.5,
@@ -78,12 +88,14 @@ class TestCaseResult:
             ],
         )
         assert cr.overall_score == pytest.approx(0.6)
-        assert cr.passed is False  # Not all evaluators passed
+        assert cr.passed is False  # 有一个评委没过
 
 
 class TestSuiteResult:
-    def test_empty_suite(self):
-        sr = SuiteResult(suite_name="empty", model="gpt-4o", provider="openai")
+    """SuiteResult 模型。"""
+
+    def test_空套件(self):
+        sr = SuiteResult(suite_name="空套件", model="gpt-4o", provider="openai")
         assert sr.overall_score == 0.0
         assert sr.pass_rate == 0.0
         assert sr.passed_count == 0

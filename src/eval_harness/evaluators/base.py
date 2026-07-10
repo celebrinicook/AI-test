@@ -1,4 +1,7 @@
-"""Abstract base class for all evaluators."""
+"""Evaluator 抽象基类。
+
+所有评委必须继承此类并实现 evaluate() 方法。
+"""
 
 from __future__ import annotations
 
@@ -6,13 +9,16 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from eval_harness.testcase.suite import TestCase, TestInput
+    from eval_harness.model.suite import TestCase
 
 
 class BaseEvaluator(ABC):
-    """All evaluators inherit from this and are statically registered.
+    """评委抽象基类 —— 对 LLM 输出的某一个质量维度打分。
 
-    Each evaluator measures one quality dimension of an LLM output.
+    子类必须:
+      - 设置 name（注册表中的键）
+      - 设置 description（eval-harness list 显示用）
+      - 实现 evaluate(case, actual_output) → dict
     """
 
     name: str = "base"
@@ -24,23 +30,20 @@ class BaseEvaluator(ABC):
         case: "TestCase",
         actual_output: str,
     ) -> dict:
-        """Evaluate the LLM's output.
+        """评测 LLM 的输出。
 
         Args:
-            case: The full test case (input + expected + config).
-            actual_output: The raw text output from the LLM under test.
+            case: 完整的测试用例（含 input、expected、evaluator 配置）。
+            actual_output: 被测 LLM 的原始文本输出。
 
         Returns:
-            A dict with keys:
-                - score (float): 0.0–1.0
-                - reason (str): human-readable explanation
-                - details (dict): evaluator-specific extra data
+            字典，必须包含:
+              - score (float): 0.0~1.0 的分数
+              - reason (str): 评分理由
+              - details (dict): 评委专属附加数据（如 judge prompt 原文）
         """
         ...
 
     def describe(self) -> str:
-        """Return a human-readable description of what this evaluator measures.
-
-        Used for agent legibility and documentation generation.
-        """
+        """返回评委的一句话描述，用于 eval-harness list 命令。"""
         return f"{self.name}: {self.description}"

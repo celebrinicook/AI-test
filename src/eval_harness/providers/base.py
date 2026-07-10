@@ -1,4 +1,7 @@
-"""Abstract base class for all LLM providers."""
+"""Provider 抽象基类。
+
+所有 LLM Provider 必须继承此类并实现 complete() 方法。
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ from abc import ABC, abstractmethod
 
 
 class BaseProvider(ABC):
-    """Abstract provider — all LLM backends implement this interface."""
+    """Provider 抽象基类 —— 所有 LLM 后端都实现这个接口。"""
 
     name: str = "base"
 
@@ -17,14 +20,14 @@ class BaseProvider(ABC):
         model: str,
         **kwargs,
     ) -> str:
-        """Send messages to the LLM and return the text response.
+        """发送消息给 LLM，返回文本响应。
 
         Args:
-            messages: Chat messages in OpenAI format.
-            model: Model identifier string.
-            **kwargs: Provider-specific extra parameters.
+            messages: 聊天消息列表（OpenAI 格式）。
+            model: 模型标识，如 'gpt-4o'。
+            **kwargs: Provider 专属参数。
 
         Returns:
-            The LLM's text response.
+            LLM 的文本回复。
         """
         ...
