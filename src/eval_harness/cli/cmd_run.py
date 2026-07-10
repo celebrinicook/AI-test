@@ -1,11 +1,12 @@
-"""`eval-harness run` —— 执行测试套件，生成 Markdown 报告。
+"""`eval-harness run` —— 异步执行测试套件，生成 Markdown 报告。
 
 完整流程:
-  YAML 文件 → load_suite() → Runner.run() → generate_markdown() → 写入 report.md
+  YAML 文件 → load_suite() → await Runner.run() → generate_markdown() → 写入 report.md
 """
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
@@ -34,12 +35,16 @@ def run(
         str,
         typer.Option("--judge-model", help="LLM-as-Judge 评审所用的模型"),
     ] = "gpt-4o",
+    concurrency: Annotated[
+        int,
+        typer.Option("--concurrency", "-c", help="并发 API 调用上限"),
+    ] = 5,
 ) -> None:
     """执行测试套件，在终端显示结果并生成 Markdown 报告。
 
     示例:
         eval-harness run data/datasets/sample/chatbot-quality.yaml
-        eval-harness run suite.yaml -o ./reports --judge-model gpt-4o-mini
+        eval-harness run suite.yaml -o ./reports --judge-model gpt-4o-mini -c 3
     """
     # 1. 加载 YAML
     suite_path_obj = Path(suite_path)
@@ -52,13 +57,21 @@ def run(
 
     console.print(
         f"[dim]套件: {suite.name} | 模型: {suite.model} | "
-        f"用例数: {len(suite.cases)}[/dim]"
+        f"用例数: {len(suite.cases)} | 并发上限: {concurrency}[/dim]"
     )
 
-    # 2. 执行
+    # 2. 异步执行
     console.print("\n[bold cyan]正在执行评测...[/bold cyan]\n")
-    runner = Runner(suite=suite, judge_model=judge_model)
-    result = runner.run()
+
+    async def _run_async():
+        runner = Runner(
+            suite=suite,
+            judge_model=judge_model,
+            max_concurrency=concurrency,
+        )
+        return await runner.run()
+
+    result = asyncio.run(_run_async())
 
     # 3. 终端实时结果表格
     table = Table(title="套件结果")

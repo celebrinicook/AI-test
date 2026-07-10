@@ -1,6 +1,6 @@
-"""Evaluator 抽象基类。
+"""Evaluator 抽象基类 —— 异步接口。
 
-所有评委必须继承此类并实现 evaluate() 方法。
+所有评委必须继承此类并实现 async evaluate() 方法。
 """
 
 from __future__ import annotations
@@ -13,24 +13,24 @@ if TYPE_CHECKING:
 
 
 class BaseEvaluator(ABC):
-    """评委抽象基类 —— 对 LLM 输出的某一个质量维度打分。
+    """评委抽象基类 —— 对 LLM 输出的某一个质量维度异步打分。
 
     子类必须:
       - 设置 name（注册表中的键）
       - 设置 description（eval-harness list 显示用）
-      - 实现 evaluate(case, actual_output) → dict
+      - 实现 async evaluate(case, actual_output) → dict
     """
 
     name: str = "base"
     description: str = ""
 
     @abstractmethod
-    def evaluate(
+    async def evaluate(
         self,
         case: "TestCase",
         actual_output: str,
     ) -> dict:
-        """评测 LLM 的输出。
+        """异步评测 LLM 的输出。
 
         Args:
             case: 完整的测试用例（含 input、expected、evaluator 配置）。
@@ -40,7 +40,7 @@ class BaseEvaluator(ABC):
             字典，必须包含:
               - score (float): 0.0~1.0 的分数
               - reason (str): 评分理由
-              - details (dict): 评委专属附加数据（如 judge prompt 原文）
+              - details (dict): 评委专属附加数据
         """
         ...
 

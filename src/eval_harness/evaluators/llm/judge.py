@@ -1,4 +1,4 @@
-"""LLM-as-Judge 评委 —— 用一个 LLM 给另一个 LLM 的输出打分。
+"""LLM-as-Judge 评委 —— 用一个 LLM 给另一个 LLM 的输出异步打分。
 
 基于 G-Eval 方法 (Liu et al., 2023):
   评审 LLM + 评分标准 (rubric) → 返回 score + reason。
@@ -53,7 +53,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
 
     工作流程:
       1. 把 (输入 + 期望标准 + 实际输出 + 评分标准) 拼成一份 prompt
-      2. 发给评审 LLM
+      2. 异步发给评审 LLM
       3. 解析评审 LLM 返回的 JSON → {score, reason}
     """
 
@@ -77,8 +77,8 @@ class LLMJudgeEvaluator(BaseEvaluator):
         self._provider = judge_provider
         self._judge_model = judge_model
 
-    def evaluate(self, case: "TestCase", actual_output: str) -> dict:
-        """执行评分。
+    async def evaluate(self, case: "TestCase", actual_output: str) -> dict:
+        """异步执行评分。
 
         Args:
             case: 包含 input、expected 的测试用例。
@@ -112,8 +112,8 @@ class LLMJudgeEvaluator(BaseEvaluator):
             rubric=rubric,
         )
 
-        # 调用评审 LLM
-        judge_response = self._provider.complete(
+        # 异步调用评审 LLM
+        judge_response = await self._provider.complete(
             messages=[{"role": "user", "content": prompt}],
             model=self._judge_model,
         )

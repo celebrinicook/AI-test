@@ -1,9 +1,9 @@
-"""OpenAI Provider —— 封装 OpenAI API 调用，内置指数退避重试。
+"""OpenAI Provider —— 基于 AsyncOpenAI，内置指数退避重试。
 
-重试策略：
-  - 次数: 3 次
-  - 退避: 1s → 2s → 4s（最长 30s）
-  - 覆盖: 429 (限流) / 超时 / 连接失败 / 5xx 服务端错误
+架构:
+  - 使用 openai.AsyncOpenAI 客户端
+  - tenacity @retry 原生支持 async 函数
+  - 重试覆盖: 429 (限流) / 超时 / 连接失败 / 5xx
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ import os
 from openai import (
     APIConnectionError,
     APITimeoutError,
+    AsyncOpenAI,
     InternalServerError,
-    OpenAI,
     RateLimitError,
 )
 from tenacity import (
@@ -40,7 +40,7 @@ RETRYABLE_EXCEPTIONS = (
 
 
 class OpenAIProvider(BaseProvider):
-    """OpenAI chat completions API 适配器。
+    """OpenAI chat completions API 适配器（异步）。
 
     内置重试: 指数退避，最多 3 次，覆盖限流/超时/连接/5xx。
     """
@@ -54,30 +54,21 @@ class OpenAIProvider(BaseProvider):
         max_retries: int = 3,
     ):
         # max_retries=0: 关闭 OpenAI SDK 自带重试，由 tenacity 统一管理
-        self._client = OpenAI(
+        self._client = AsyncOpenAI(
             api_key=api_key or os.getenv("OPENAI_API_KEY"),
             base_url=base_url or os.getenv("OPENAI_BASE_URL"),
             max_retries=0,
         )
         self._max_retries = max_retries
 
-    def complete(
+    async def complete(
         self,
         messages: list[dict[str, str]],
         model: str = "gpt-4o",
         **kwargs,
     ) -> str:
-        """发送消息并返回 LLM 回复（带重试）。
-
-        Args:
-            messages: 聊天消息列表。
-            model: 模型名称。
-            **kwargs: 传递给 API 的额外参数（temperature、max_tokens 等）。
-
-        Returns:
-            LLM 文本回复。
-        """
-        return self._complete_with_retry(
+        """异步发送消息并返回 LLM 回复（带重试）。"""
+        return await self._complete_with_retry(
             messages=messages,
             model=model,
             temperature=kwargs.pop("temperature", 0.0),
@@ -92,14 +83,14 @@ class OpenAIProvider(BaseProvider):
         before_sleep=before_sleep_log(logger, logging.WARNING),
         reraise=True,
     )
-    def _complete_with_retry(
+    async def _complete_with_retry(
         self,
         messages: list[dict[str, str]],
         model: str,
         **kwargs,
     ) -> str:
-        """实际的 API 调用（被 @retry 装饰器包裹）。"""
-        response = self._client.chat.completions.create(
+        """实际的异步 API 调用（被 @retry 装饰器包裹）。"""
+        response = await self._client.chat.completions.create(
             model=model,
             messages=messages,  # type: ignore[arg-type]
             **kwargs,

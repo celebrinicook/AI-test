@@ -1,17 +1,20 @@
-"""编排引擎 —— EvalHarness 的核心。
+"""编排引擎 —— EvalHarness 的核心（异步架构）。
 
 Runner 不自己处理数据，它的职责是"导演"——按顺序调度:
-  1. 遍历 TestSuite 中的每个 TestCase
-  2. 调 Provider 获取 LLM 输出
-  3. 调每个 Evaluator 打分
+  1. 并发遍历 TestSuite 中的每个 TestCase
+  2. 调 Provider 异步获取 LLM 输出
+  3. 并发调每个 Evaluator 打分
   4. 汇总结果 → SuiteResult
 
-调用关系:
-  CLI → Runner.run(suite) → Provider.complete() → Evaluator.evaluate() → SuiteResult
+并发模型:
+  - 用例之间: asyncio.gather() 并发执行
+  - 评委之间: 同一用例的多个评委并发执行
+  - 并发上限: asyncio.Semaphore(5) 控制同时进行的 API 调用数
 """
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 
@@ -23,15 +26,18 @@ from eval_harness.providers.base import BaseProvider
 
 logger = logging.getLogger(__name__)
 
+# 默认并发上限 —— 同时最多发起的 LLM API 调用数
+DEFAULT_CONCURRENCY = 5
+
 
 class Runner:
-    """测试套件执行器 —— 整个框架的调度中心。
+    """测试套件执行器 —— 整个框架的异步调度中心。
 
     Usage::
 
         suite = load_suite("suite.yaml")
         runner = Runner(suite)
-        result = runner.run()
+        result = await runner.run()
     """
 
     def __init__(
@@ -39,6 +45,7 @@ class Runner:
         suite: TestSuite,
         judge_provider: BaseProvider | None = None,
         judge_model: str = "gpt-4o",
+        max_concurrency: int = DEFAULT_CONCURRENCY,
     ):
         self._suite = suite
         # 被测 LLM —— 通过 Registry 按 suite.provider 名字查找并实例化
@@ -46,110 +53,71 @@ class Runner:
         # 评审 LLM —— 用于 LLM-as-Judge 评委
         self._judge_provider = judge_provider or create_provider("openai")
         self._judge_model = judge_model
+        # 并发控制
+        self._semaphore = asyncio.Semaphore(max_concurrency)
 
-    def run(self) -> SuiteResult:
-        """执行整个套件，返回结果。"""
+    async def run(self) -> SuiteResult:
+        """异步执行整个套件，返回结果。
+
+        所有用例并发执行，同一用例的多个评委并发打分。
+        """
         logger.info(
-            "开始执行套件 '%s' —— %d 个用例, model=%s, provider=%s",
+            "开始执行套件 '%s' —— %d 个用例, model=%s, provider=%s, 并发上限=%d",
             self._suite.name,
             len(self._suite.cases),
             self._suite.model,
             self._suite.provider,
+            self._semaphore._value,  # type: ignore[attr-defined]
         )
-        case_results: list[CaseResult] = []
 
-        for case in self._suite.cases:
-            cr = self._run_case(case)
-            case_results.append(cr)
+        # 所有用例并发执行
+        tasks = [self._run_case(case) for case in self._suite.cases]
+        case_results = await asyncio.gather(*tasks)
 
         return SuiteResult(
             suite_name=self._suite.name,
             model=self._suite.model,
             provider=self._suite.provider,
-            case_results=case_results,
+            case_results=list(case_results),
         )
 
-    def _run_case(self, case: TestCase) -> CaseResult:
-        """执行单个用例:
-        1. 调被测 LLM 获取输出
-        2. 依次执行所有评委
+    async def _run_case(self, case: TestCase) -> CaseResult:
+        """异步执行单个用例:
+        1. 调被测 LLM 获取输出（带并发控制）
+        2. 并发执行所有评委
         3. 汇总为 CaseResult
         """
         logger.info("执行用例 '%s'", case.name)
 
-        # ---- 步骤 1: 获取被测 LLM 的输出 ----
-        messages = case.input.to_openai_messages()
-        actual_output = self._test_provider.complete(
-            messages=messages,
-            model=self._suite.model,
-        )
+        # ---- 步骤 1: 获取被测 LLM 的输出（受 Semaphore 限制）----
+        async with self._semaphore:
+            messages = case.input.to_openai_messages()
+            actual_output = await self._test_provider.complete(
+                messages=messages,
+                model=self._suite.model,
+            )
 
-        # ---- 步骤 2: 逐个评委打分 ----
-        eval_results: list[EvalResult] = []
-        for ev_config in case.evaluators:
-            try:
-                ev_cls = get_evaluator_cls(ev_config.type)
-            except KeyError:
-                logger.warning(
-                    "未知评委 '%s'（用例 '%s'）", ev_config.type, case.name
-                )
-                eval_results.append(
-                    EvalResult(
-                        evaluator_type=ev_config.type,
-                        score=0.0,
-                        passed=False,
-                        threshold=ev_config.threshold,
-                        reason=f"未知评委类型: {ev_config.type}",
-                    )
-                )
-                continue
-
-            # 实例化评委 —— 如果构造函数需要 judge_provider / judge_model 则注入
-            evaluator_kwargs: dict = {}
-            if hasattr(ev_cls, "__init__"):
-                sig = inspect.signature(ev_cls.__init__)
-                if "judge_provider" in sig.parameters:
-                    evaluator_kwargs["judge_provider"] = self._judge_provider
-                if "judge_model" in sig.parameters:
-                    evaluator_kwargs["judge_model"] = self._judge_model
-
-            evaluator = ev_cls(**evaluator_kwargs)
-
-            try:
-                raw = evaluator.evaluate(case, actual_output)
-                score = float(raw.get("score", 0.0))
-                score = max(0.0, min(1.0, score))
-                passed = score >= ev_config.threshold
-
-                eval_results.append(
-                    EvalResult(
-                        evaluator_type=ev_config.type,
-                        score=score,
-                        passed=passed,
-                        threshold=ev_config.threshold,
-                        reason=raw.get("reason", ""),
-                        details=raw.get("details", {}),
-                    )
-                )
-            except Exception as exc:
-                eval_results.append(
-                    EvalResult(
-                        evaluator_type=ev_config.type,
-                        score=0.0,
-                        passed=False,
-                        threshold=ev_config.threshold,
-                        reason=f"评委抛出异常: {exc}",
-                    )
-                )
+        # ---- 步骤 2: 所有评委并发打分 ----
+        eval_tasks = [
+            self._run_evaluator(ev_config, case, actual_output)
+            for ev_config in case.evaluators
+        ]
+        eval_results = list(await asyncio.gather(*eval_tasks))
 
         # 一个用例通过 = 所有评委都通过
         all_passed = all(r.passed for r in eval_results) if eval_results else True
+
+        avg_score = (
+            sum(r.score for r in eval_results) / len(eval_results)
+            if eval_results
+            else 0
+        )
 
         logger.info(
             "用例 '%s' 完成 —— %s (score=%.2f, %d 个评委)",
             case.name,
             "PASS" if all_passed else "FAIL",
-            sum(r.score for r in eval_results) / len(eval_results) if eval_results else 0,
+            avg_score,
             len(eval_results),
         )
 
@@ -160,3 +128,70 @@ class Runner:
             eval_results=eval_results,
             passed=all_passed,
         )
+
+    async def _run_evaluator(
+        self,
+        ev_config,
+        case: TestCase,
+        actual_output: str,
+    ) -> EvalResult:
+        """异步执行单个评委。
+
+        Args:
+            ev_config: EvaluatorConfig（含 type、params、threshold）。
+            case: 测试用例。
+            actual_output: 被测 LLM 的输出。
+
+        Returns:
+            EvalResult。
+        """
+        try:
+            ev_cls = get_evaluator_cls(ev_config.type)
+        except KeyError:
+            logger.warning(
+                "未知评委 '%s'（用例 '%s'）", ev_config.type, case.name
+            )
+            return EvalResult(
+                evaluator_type=ev_config.type,
+                score=0.0,
+                passed=False,
+                threshold=ev_config.threshold,
+                reason=f"未知评委类型: {ev_config.type}",
+            )
+
+        # 实例化评委 —— 如果构造函数需要 judge_provider / judge_model 则注入
+        evaluator_kwargs: dict = {}
+        if hasattr(ev_cls, "__init__"):
+            sig = inspect.signature(ev_cls.__init__)
+            if "judge_provider" in sig.parameters:
+                evaluator_kwargs["judge_provider"] = self._judge_provider
+            if "judge_model" in sig.parameters:
+                evaluator_kwargs["judge_model"] = self._judge_model
+
+        evaluator = ev_cls(**evaluator_kwargs)
+
+        try:
+            # 评委评分也受 Semaphore 限制（评审 LLM 调用也是 API 调用）
+            async with self._semaphore:
+                raw = await evaluator.evaluate(case, actual_output)
+
+            score = float(raw.get("score", 0.0))
+            score = max(0.0, min(1.0, score))
+            passed = score >= ev_config.threshold
+
+            return EvalResult(
+                evaluator_type=ev_config.type,
+                score=score,
+                passed=passed,
+                threshold=ev_config.threshold,
+                reason=raw.get("reason", ""),
+                details=raw.get("details", {}),
+            )
+        except Exception as exc:
+            return EvalResult(
+                evaluator_type=ev_config.type,
+                score=0.0,
+                passed=False,
+                threshold=ev_config.threshold,
+                reason=f"评委抛出异常: {exc}",
+            )

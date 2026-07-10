@@ -19,7 +19,7 @@ class _DummyEvaluator(BaseEvaluator):
     name = "dummy"
     description = "测试用假评委"
 
-    def evaluate(self, case, actual_output):
+    async def evaluate(self, case, actual_output):
         return {"score": 1.0, "reason": "永远通过", "details": {}}
 
 
@@ -28,7 +28,7 @@ class _DummyProvider(BaseProvider):
 
     name = "dummy"
 
-    def complete(self, messages, model, **kwargs):
+    async def complete(self, messages, model, **kwargs):
         return "假回复"
 
 

@@ -1,123 +1,69 @@
 # ARCHITECTURE.md — EvalHarness
 
-## 当前架构（同步 / Sync-First）
+## 架构（异步优先 / Async-First）
 
 ```
 CLI (Typer)
   │
   ▼
-Runner.run()                        ← 同步编排，用例串行
-  ├── Provider.complete()           ← 同步 HTTP 调用（openai SDK）
-  │     └── @retry (tenacity)       ← 指数退避重试
-  └── Evaluator.evaluate()          ← 同步评分（可能调用 judge LLM）
+asyncio.run()
+  └── Runner.run()                    ← 异步编排，asyncio.gather() 并发执行用例
+        ├── Provider.acomplete()       ← 异步 HTTP 调用 (AsyncOpenAI)
+        │     └── @retry (tenacity)    ← 指数退避重试（原生支持 async）
+        │
+        └── Evaluator.evaluate()       ← 异步评分（并发调用 judge LLM）
+              └── Provider.acomplete() ← 评审 LLM 也是异步
 ```
 
-**设计决策：同步优先**
-- MVP 阶段 3-5 个用例、1-2 个 Provider，同步串行无瓶颈
-- 同步代码可读性高，调用链清晰——适合自上而下学习
-- 所有接口已预留异步扩展点（见下文）
+**设计决策：异步优先**
+- 测试框架的本质是 I/O bound（等 LLM 回复），异步是正确选择
+- Provider / Evaluator / Runner 全部从接口层就是 async
+- 并发控制通过 `asyncio.Semaphore`（默认上限 5，可通过 `--concurrency` 调整）
+- CLI 入口用 `asyncio.run()` 桥接同步世界
 
 ---
 
-## 异步扩展点（Async Extension Points）
-
-以下位置已设计为在未来零破坏性迁移到 `asyncio`：
-
-### 1. Provider 接口
-
-当前 `BaseProvider.complete()` 是同步签名：
-
-```python
-class BaseProvider(ABC):
-    def complete(self, messages, model, **kwargs) -> str: ...
-```
-
-异步变体（未来添加，不影响现有 Provider）：
-
-```python
-class BaseProvider(ABC):
-    def complete(self, messages, model, **kwargs) -> str: ...
-
-    async def acomplete(self, messages, model, **kwargs) -> str:
-        """Async version — override for providers backed by httpx.AsyncClient."""
-        raise NotImplementedError
-```
-
-各 Provider 实现（OpenAI、Anthropic 等）只需追加 `acomplete()`：
-
-```python
-class OpenAIProvider(BaseProvider):
-    async def acomplete(self, messages, model, **kwargs) -> str:
-        # 使用 openai.AsyncOpenAI 或 httpx.AsyncClient
-        ...
-```
-
-### 2. Runner 并发调度
-
-当前 `Runner.run()` 串行遍历 `suite.cases`。未来只需替换为：
-
-```python
-# 当前
-for case in self._suite.cases:
-    cr = self._run_case(case)
-
-# 未来（asyncio.gather）
-import asyncio
-async def run_async(self) -> SuiteResult:
-    tasks = [self._run_case_async(case) for case in self._suite.cases]
-    case_results = await asyncio.gather(*tasks)
-    ...
-```
-
-- 并发度通过 `asyncio.Semaphore` 控制（默认 5）
-- 每个 `_run_case_async` 内部 evaluator 串行不变（评分有顺序依赖）
-
-### 3. Evaluator 层
-
-Evaluator 本身不需要异步——它只是调用 judge provider 的 `complete()`。如果 provider 提供了 `acomplete()`，evaluator 通过 `inspect` 自动检测并使用异步版本：
-
-```python
-if hasattr(judge_provider, 'acomplete'):
-    raw = await evaluator.aevaluate(case, actual_output)
-```
-
----
-
-## 迁移路线图（Migration Roadmap）
-
-| 阶段 | 何时触发 | 改动范围 |
-|------|---------|---------|
-| **现在** | 3 用例，1 Provider | 同步串行 → MVP 足够 |
-| **Phase 2** | Provider ≥ 3 个，或用例 ≥ 50 条 | 追加 `BaseProvider.acomplete()` + `Runner.run_async()` |
-| **Phase 3** | 需要流式输出评估 | `acomplete()` 返回 `AsyncIterator[str]` |
-
----
-
-## 其他架构约束
-
-### Provider 注册（与 Evaluator 一致）
-
-```
-注册: providers/__init__.py   →   register("openai", OpenAIProvider)
-查找: providers.get("openai") →   type[BaseProvider]
-创建: providers.create("openai", api_key="...") → BaseProvider 实例
-```
-
-### Evaluator 注册（编译期静态）
-
-```
-注册: evaluators/__init__.py   →   register("llm-judge", LLMJudgeEvaluator)
-查找: evaluators.get("llm-judge") → type[BaseEvaluator]
-```
-
-### 依赖方向
+## 依赖方向
 
 ```
 CLI → Engine → { Provider, Evaluator }
                  │
-                 └── Registry (providers/, evaluators/)
+                 └── Registry (providers/__, evaluators/__)
 ```
 
 - Engine 不直接 import 具体 Provider/Evaluator
-- 所有具体实现通过 Registry 查找
+- 所有具体实现通过 Registry 查找 + 实例化
 - 新 Provider/Evaluator 只需在 `__init__.py` 中 `register()` 一行
+
+---
+
+## 目录职责
+
+| 包 | 职责 | 只含 |
+|----|------|------|
+| `model/` | 数据结构定义 | Pydantic models |
+| `io/` | 输入/输出工具 | 文件读写函数 |
+| `engine/` | 编排调度 | Runner（异步） |
+| `providers/` | LLM 适配器 + 注册表 | 异步 API 封装 |
+| `evaluators/` | 评委 + 注册表 | 异步评分逻辑 |
+| `report/` | 报告生成 | Markdown / JSON |
+| `cli/` | 命令行入口 | Typer 命令 |
+
+---
+
+## 扩展指南
+
+### 新增 Provider（如 Anthropic）
+1. 创建 `providers/anthropic.py`，继承 `BaseProvider`，实现 `async complete()`
+2. 在 `providers/__init__.py` 底部加一行 `register("anthropic", AnthropicProvider)`
+3. YAML 中即可用 `provider: anthropic`
+
+### 新增 Evaluator（如 安全检测）
+1. 创建 `evaluators/safety/check.py`，继承 `BaseEvaluator`，实现 `async evaluate()`
+2. 在 `evaluators/__init__.py` 底部加一行 `register("safety-check", SafetyCheckEvaluator)`
+3. YAML 中即可用 `type: safety-check`
+
+### 不需要改的地方
+- engine/runner.py — 新 Provider/Evaluator 通过 Registry 自动发现，无需改动
+- CLI — 无需改动
+- model/ — 除非新结构需要新字段，否则不改

@@ -1,6 +1,6 @@
-"""Provider 抽象基类。
+"""Provider 抽象基类 —— 异步接口。
 
-所有 LLM Provider 必须继承此类并实现 complete() 方法。
+所有 LLM Provider 必须继承此类并实现 async complete() 方法。
 """
 
 from __future__ import annotations
@@ -9,23 +9,23 @@ from abc import ABC, abstractmethod
 
 
 class BaseProvider(ABC):
-    """Provider 抽象基类 —— 所有 LLM 后端都实现这个接口。"""
+    """Provider 抽象基类 —— 所有 LLM 后端都实现这个异步接口。"""
 
     name: str = "base"
 
     @abstractmethod
-    def complete(
+    async def complete(
         self,
         messages: list[dict[str, str]],
         model: str,
         **kwargs,
     ) -> str:
-        """发送消息给 LLM，返回文本响应。
+        """异步发送消息给 LLM，返回文本响应。
 
         Args:
             messages: 聊天消息列表（OpenAI 格式）。
             model: 模型标识，如 'gpt-4o'。
-            **kwargs: Provider 专属参数。
+            **kwargs: Provider 专属参数（temperature、max_tokens 等）。
 
         Returns:
             LLM 的文本回复。
