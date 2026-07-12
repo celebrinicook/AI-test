@@ -88,7 +88,7 @@ cases:
 
 def test_load_missing_file():
     """不存在的文件应抛出 FileNotFoundError。"""
-    with pytest.raises(FileNotFoundError, match="not found"):
+    with pytest.raises(FileNotFoundError, match="文件不存在"):
         load_suite("/nonexistent/path/suite.yaml")
 
 
