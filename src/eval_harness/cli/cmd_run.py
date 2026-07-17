@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.progress import BarColumn, Progress, TextColumn
 from rich.table import Table
 
 from eval_harness.engine.runner import Runner
@@ -39,13 +40,19 @@ def run(
         int,
         typer.Option("--concurrency", "-c", help="并发 API 调用上限"),
     ] = 5,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="只校验 YAML 不调 API"),
+    ] = False,
 ) -> None:
     """执行测试套件，在终端显示结果并生成 Markdown 报告。
 
     示例:
         eval-harness run data/datasets/sample/chatbot-quality.yaml
         eval-harness run suite.yaml -o ./reports --judge-model gpt-4o-mini -c 3
+        eval-harness run suite.yaml --dry-run
     """
+    # 1. 加载 YAML
     suite_path_obj = Path(suite_path)
     if not suite_path_obj.exists():
         console.print(f"[red]错误:[/red] 文件不存在: {suite_path}")
@@ -53,24 +60,62 @@ def run(
 
     console.print(f"[dim]加载测试套件:[/dim] {suite_path_obj}")
     suite = load_suite(suite_path_obj)
+    total_cases = len(suite.cases)
 
     console.print(
         f"[dim]套件: {suite.name} | 模型: {suite.model} | "
-        f"用例数: {len(suite.cases)} | 并发上限: {concurrency}[/dim]"
+        f"用例数: {total_cases} | 并发上限: {concurrency}[/dim]"
     )
 
+    if dry_run:
+        console.print("\n[yellow]⚠️ Dry-run 模式 — 只校验 YAML，不调 API[/yellow]\n")
+        console.print(f"[bold]套件:[/bold] {suite.name}")
+        console.print(f"[bold]模型:[/bold] {suite.model}")
+        console.print(f"[bold]Provider:[/bold] {suite.provider}")
+        console.print(f"[bold]用例数:[/bold] {total_cases}\n")
+        for i, case in enumerate(suite.cases, 1):
+            ev_names = ", ".join(e.type for e in case.evaluators)
+            console.print(f"  [{i}/{total_cases}] {case.name}")
+            console.print(f"        评委: {ev_names}")
+        console.print("\n[green]✅ YAML 校验通过，无语法错误[/green]")
+        return
+
+    # 2. 异步执行（带进度条）
     console.print("\n[bold cyan]正在执行评测...[/bold cyan]\n")
 
-    async def _run_async():
-        runner = Runner(
-            suite=suite,
-            judge_model=judge_model,
-            max_concurrency=concurrency,
+    completed = 0
+
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+        console=console,
+    ) as progress:
+        task_id = progress.add_task(
+            f"[cyan]评测中 0/{total_cases}", total=total_cases
         )
-        return await runner.run()
 
-    result = asyncio.run(_run_async())
+        def on_progress(total: int, case_name: str, score: float) -> None:
+            nonlocal completed
+            completed += 1
+            progress.update(
+                task_id,
+                completed=completed,
+                description=f"[cyan]评测中 {completed}/{total} — {case_name} ({score:.2f})",
+            )
 
+        async def _run_async():
+            runner = Runner(
+                suite=suite,
+                judge_model=judge_model,
+                max_concurrency=concurrency,
+                progress_callback=on_progress,
+            )
+            return await runner.run()
+
+        result = asyncio.run(_run_async())
+
+    # 3. 终端实时结果表格
     table = Table(title="套件结果")
     table.add_column("#", style="dim")
     table.add_column("用例")
@@ -88,6 +133,7 @@ def run(
         f"({result.pass_rate:.0%})"
     )
 
+    # 4. 生成 Markdown 报告
     md_content = generate_markdown(result)
 
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")

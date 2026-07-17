@@ -38,6 +38,9 @@ dev = [
     "mypy>=1.10",
     "pre-commit>=3.0",
 ]
+anthropic = [
+    "anthropic>=0.70",
+]
 
 [project.scripts]
 eval-harness = "eval_harness.cli.main:app"

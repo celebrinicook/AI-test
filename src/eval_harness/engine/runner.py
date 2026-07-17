@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from typing import Callable
 
 from eval_harness.evaluators import get as get_evaluator_cls
 from eval_harness.model.result import CaseResult, EvalResult, SuiteResult
@@ -27,6 +28,9 @@ from eval_harness.providers.base import BaseProvider
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONCURRENCY = 5
+
+# 进度回调签名: (已完成数, 总数, 用例名, 平均分)
+ProgressCallback = Callable[[int, str, float], None]  # (total, case_name, score)
 
 
 class Runner:
@@ -45,12 +49,16 @@ class Runner:
         judge_provider: BaseProvider | None = None,
         judge_model: str = "gpt-4o",
         max_concurrency: int = DEFAULT_CONCURRENCY,
+        dry_run: bool = False,
+        progress_callback: ProgressCallback | None = None,
     ):
         self._suite = suite
         self._test_provider = create_provider(suite.provider)
         self._judge_provider = judge_provider or create_provider("openai")
         self._judge_model = judge_model
         self._semaphore = asyncio.Semaphore(max_concurrency)
+        self._dry_run = dry_run
+        self._progress_callback = progress_callback
 
     async def run(self) -> SuiteResult:
         """异步执行整个套件，返回结果。
@@ -65,6 +73,23 @@ class Runner:
             self._suite.provider,
             self._semaphore._value,  # type: ignore[attr-defined]
         )
+
+        # Dry-run 模式: 只打印不执行
+        if self._dry_run:
+            logger.info("⚠️ Dry-run 模式: 不会真正调用 LLM")
+            logger.info("  套件: %s", self._suite.name)
+            logger.info("  模型: %s", self._suite.model)
+            logger.info("  Provider: %s", self._suite.provider)
+            logger.info("  用例数: %d", len(self._suite.cases))
+            for i, case in enumerate(self._suite.cases, 1):
+                ev_names = [e.type for e in case.evaluators]
+                logger.info("  [%d/%d] %s — 评委: %s", i, len(self._suite.cases), case.name, ", ".join(ev_names))
+            return SuiteResult(
+                suite_name=self._suite.name,
+                model=self._suite.model,
+                provider=self._suite.provider,
+                case_results=[],
+            )
 
         tasks = [self._run_case(case) for case in self._suite.cases]
         case_results = await asyncio.gather(*tasks)
@@ -104,6 +129,14 @@ class Runner:
             if eval_results
             else 0
         )
+
+        # 回调通知 CLI 更新进度
+        if self._progress_callback:
+            self._progress_callback(
+                len(self._suite.cases),  # total
+                case.name,
+                avg_score,
+            )
 
         logger.info(
             "用例 '%s' 完成 —— %s (score=%.2f, %d 个评委)",

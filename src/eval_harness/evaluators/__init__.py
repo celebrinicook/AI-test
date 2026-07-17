@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from .base import BaseEvaluator
 from .llm.judge import LLMJudgeEvaluator
+from .rag.faithfulness import FaithfulnessEvaluator
+from .quality.json_validator import JSONSchemaEvaluator
 
 _registry: dict[str, type[BaseEvaluator]] = {}
 
@@ -47,3 +49,5 @@ def list_all() -> list[str]:
 
 
 register("llm-judge", LLMJudgeEvaluator)
+register("faithfulness", FaithfulnessEvaluator)
+register("json-validator", JSONSchemaEvaluator)

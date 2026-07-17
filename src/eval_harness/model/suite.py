@@ -105,4 +105,5 @@ class TestSuite(BaseModel):
     cases: list[TestCase] = Field(
         default_factory=list,
         description="测试用例列表",
-    )
+        )
+    
