@@ -7,12 +7,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import os
 
 from anthropic import Anthropic as AnthropicSync
 from anthropic import (
-    APIStatusError,
     APITimeoutError,
     InternalServerError,
     RateLimitError,
@@ -24,6 +23,8 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential,
 )
+
+from eval_harness.config import settings
 
 from .base import BaseProvider
 
@@ -52,7 +53,7 @@ class AnthropicProvider(BaseProvider):
         max_retries: int = 3,
     ):
         self._client = AnthropicSync(
-            api_key=api_key or os.getenv("ANTHROPIC_API_KEY"),
+            api_key=api_key or settings.anthropic_api_key,
             max_retries=0,
         )
         self._max_retries = max_retries
@@ -87,8 +88,6 @@ class AnthropicProvider(BaseProvider):
     )
     async def _complete_with_retry(self, model: str, system: str | None, messages: list[dict], **kwargs) -> str:
         # 使用同步 client，用 asyncio.to_thread 避免阻塞
-        import asyncio
-
         def _call() -> str:
             msg = self._client.messages.create(
                 model=model,

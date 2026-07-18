@@ -23,6 +23,7 @@ classifiers = [
 
 dependencies = [
     "pydantic>=2.0",
+    "pydantic-settings>=2.0",
     "typer>=0.12",
     "openai>=1.50",
     "pyyaml>=6.0",

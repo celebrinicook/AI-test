@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from openai import (
     APIConnectionError,
@@ -25,6 +24,8 @@ from tenacity import (
     stop_after_attempt,
     wait_exponential,
 )
+
+from eval_harness.config import settings
 
 from .base import BaseProvider
 
@@ -53,8 +54,8 @@ class OpenAIProvider(BaseProvider):
         max_retries: int = 3,
     ):
         self._client = AsyncOpenAI(
-            api_key=api_key or os.getenv("OPENAI_API_KEY"),
-            base_url=base_url or os.getenv("OPENAI_BASE_URL"),
+            api_key=api_key or settings.openai_api_key,
+            base_url=base_url or settings.openai_base_url,
             max_retries=0,
         )
         self._max_retries = max_retries
