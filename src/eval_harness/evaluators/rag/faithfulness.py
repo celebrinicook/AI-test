@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from eval_harness.providers.base import BaseProvider
 
@@ -64,8 +64,7 @@ class FaithfulnessEvaluator(BaseEvaluator):
 
     name = "faithfulness"
     description = (
-        "忠实度检测: 检查 LLM 回答中的每个事实是否有检索文档支持。"
-        "专用于 RAG 系统评测，检测幻觉。"
+        "忠实度检测: 检查 LLM 回答中的每个事实是否有检索文档支持。专用于 RAG 系统评测，检测幻觉。"
     )
 
     def __init__(
@@ -82,7 +81,7 @@ class FaithfulnessEvaluator(BaseEvaluator):
         self._provider = judge_provider
         self._judge_model = judge_model
 
-    async def evaluate(self, case: "TestCase", actual_output: str) -> dict:
+    async def evaluate(self, case: TestCase, actual_output: str) -> dict[str, Any]:
         """异步检测忠实度。
 
         Args:
@@ -102,8 +101,7 @@ class FaithfulnessEvaluator(BaseEvaluator):
 
         # 拼接检索文档
         context_text = "\n\n---\n\n".join(
-            f"[Doc {i + 1}]: {doc}"
-            for i, doc in enumerate(case.input.context_docs)
+            f"[Doc {i + 1}]: {doc}" for i, doc in enumerate(case.input.context_docs)
         )
 
         prompt = FAITHFULNESS_PROMPT.format(

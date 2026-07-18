@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from eval_harness.model.suite import TestCase
@@ -27,9 +27,9 @@ class BaseEvaluator(ABC):
     @abstractmethod
     async def evaluate(
         self,
-        case: "TestCase",
+        case: TestCase,
         actual_output: str,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """异步评测 LLM 的输出。
 
         Args:

@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -58,7 +60,7 @@ class EvaluatorConfig(BaseModel):
     """测试用例中对一个评委（evaluator）的配置。"""
 
     type: str = Field(description="评委标识，如 'llm-judge'")
-    params: dict = Field(
+    params: dict[str, Any] = Field(
         default_factory=dict,
         description="评委专属参数",
     )
@@ -105,5 +107,4 @@ class TestSuite(BaseModel):
     cases: list[TestCase] = Field(
         default_factory=list,
         description="测试用例列表",
-        )
-    
+    )

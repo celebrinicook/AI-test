@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from eval_harness.providers.base import BaseProvider
 
@@ -75,7 +75,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
         self._provider = judge_provider
         self._judge_model = judge_model
 
-    async def evaluate(self, case: "TestCase", actual_output: str) -> dict:
+    async def evaluate(self, case: TestCase, actual_output: str) -> dict[str, Any]:
         """异步执行评分。
 
         Args:
@@ -89,16 +89,12 @@ class LLMJudgeEvaluator(BaseEvaluator):
 
         user_input = ""
         if case.input.messages:
-            user_input = "\n".join(
-                f"[{m.role}]: {m.content}" for m in case.input.messages
-            )
+            user_input = "\n".join(f"[{m.role}]: {m.content}" for m in case.input.messages)
         elif case.input.system:
             user_input = case.input.system
 
         if case.input.context_docs:
-            user_input += "\n\n## 参考文档\n" + "\n---\n".join(
-                case.input.context_docs
-            )
+            user_input += "\n\n## 参考文档\n" + "\n---\n".join(case.input.context_docs)
 
         prompt = JUDGE_PROMPT_TEMPLATE.format(
             user_input=user_input,

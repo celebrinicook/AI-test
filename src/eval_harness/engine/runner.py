@@ -17,11 +17,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from time import perf_counter
+from typing import Any
 
 from eval_harness.evaluators import get as get_evaluator_cls
 from eval_harness.model.result import CaseResult, EvalResult, SuiteResult
-from eval_harness.model.suite import TestCase, TestSuite
+from eval_harness.model.suite import EvaluatorConfig, TestCase, TestSuite
 from eval_harness.providers import create as create_provider
 from eval_harness.providers.base import BaseProvider
 
@@ -52,10 +55,13 @@ class Runner:
         dry_run: bool = False,
         progress_callback: ProgressCallback | None = None,
     ):
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency must be at least 1")
         self._suite = suite
         self._test_provider = create_provider(suite.provider)
-        self._judge_provider = judge_provider or create_provider("openai")
+        self._judge_provider = judge_provider
         self._judge_model = judge_model
+        self._max_concurrency = max_concurrency
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._dry_run = dry_run
         self._progress_callback = progress_callback
@@ -65,13 +71,14 @@ class Runner:
 
         所有用例并发执行，同一用例的多个评委并发打分。
         """
+        started_at = datetime.now(UTC)
         logger.info(
             "开始执行套件 '%s' —— %d 个用例, model=%s, provider=%s, 并发上限=%d",
             self._suite.name,
             len(self._suite.cases),
             self._suite.model,
             self._suite.provider,
-            self._semaphore._value,  # type: ignore[attr-defined]
+            self._max_concurrency,
         )
 
         # Dry-run 模式: 只打印不执行
@@ -83,12 +90,20 @@ class Runner:
             logger.info("  用例数: %d", len(self._suite.cases))
             for i, case in enumerate(self._suite.cases, 1):
                 ev_names = [e.type for e in case.evaluators]
-                logger.info("  [%d/%d] %s — 评委: %s", i, len(self._suite.cases), case.name, ", ".join(ev_names))
+                logger.info(
+                    "  [%d/%d] %s — 评委: %s",
+                    i,
+                    len(self._suite.cases),
+                    case.name,
+                    ", ".join(ev_names),
+                )
             return SuiteResult(
                 suite_name=self._suite.name,
                 model=self._suite.model,
                 provider=self._suite.provider,
                 case_results=[],
+                started_at=started_at,
+                finished_at=datetime.now(UTC),
             )
 
         tasks = [self._run_case(case) for case in self._suite.cases]
@@ -99,6 +114,8 @@ class Runner:
             model=self._suite.model,
             provider=self._suite.provider,
             case_results=list(case_results),
+            started_at=started_at,
+            finished_at=datetime.now(UTC),
         )
 
     async def _run_case(self, case: TestCase) -> CaseResult:
@@ -109,6 +126,7 @@ class Runner:
         """
         logger.info("执行用例 '%s'", case.name)
 
+        started_at = perf_counter()
         async with self._semaphore:
             messages = case.input.to_openai_messages()
             actual_output = await self._test_provider.complete(
@@ -117,18 +135,13 @@ class Runner:
             )
 
         eval_tasks = [
-            self._run_evaluator(ev_config, case, actual_output)
-            for ev_config in case.evaluators
+            self._run_evaluator(ev_config, case, actual_output) for ev_config in case.evaluators
         ]
         eval_results = list(await asyncio.gather(*eval_tasks))
 
         all_passed = all(r.passed for r in eval_results) if eval_results else True
 
-        avg_score = (
-            sum(r.score for r in eval_results) / len(eval_results)
-            if eval_results
-            else 0
-        )
+        avg_score = sum(r.score for r in eval_results) / len(eval_results) if eval_results else 0
 
         # 回调通知 CLI 更新进度
         if self._progress_callback:
@@ -152,11 +165,12 @@ class Runner:
             actual_output=actual_output,
             eval_results=eval_results,
             passed=all_passed,
+            latency_ms=(perf_counter() - started_at) * 1000,
         )
 
     async def _run_evaluator(
         self,
-        ev_config,
+        ev_config: EvaluatorConfig,
         case: TestCase,
         actual_output: str,
     ) -> EvalResult:
@@ -173,9 +187,7 @@ class Runner:
         try:
             ev_cls = get_evaluator_cls(ev_config.type)
         except KeyError:
-            logger.warning(
-                "未知评委 '%s'（用例 '%s'）", ev_config.type, case.name
-            )
+            logger.warning("未知评委 '%s'（用例 '%s'）", ev_config.type, case.name)
             return EvalResult(
                 evaluator_type=ev_config.type,
                 score=0.0,
@@ -184,13 +196,19 @@ class Runner:
                 reason=f"未知评委类型: {ev_config.type}",
             )
 
-        evaluator_kwargs: dict = {}
+        evaluator_kwargs: dict[str, Any] = {}
         if hasattr(ev_cls, "__init__"):
             sig = inspect.signature(ev_cls.__init__)
             if "judge_provider" in sig.parameters:
+                if self._judge_provider is None:
+                    self._judge_provider = create_provider("openai")
                 evaluator_kwargs["judge_provider"] = self._judge_provider
             if "judge_model" in sig.parameters:
                 evaluator_kwargs["judge_model"] = self._judge_model
+            if "schema" in sig.parameters:
+                evaluator_kwargs["schema"] = ev_config.params.get("schema")
+            if "params" in sig.parameters:
+                evaluator_kwargs["params"] = ev_config.params
 
         evaluator = ev_cls(**evaluator_kwargs)
 

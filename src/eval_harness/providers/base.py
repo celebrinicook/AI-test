@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 
 class BaseProvider(ABC):
@@ -18,7 +19,7 @@ class BaseProvider(ABC):
         self,
         messages: list[dict[str, str]],
         model: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> str:
         """异步发送消息给 LLM，返回文本响应。
 

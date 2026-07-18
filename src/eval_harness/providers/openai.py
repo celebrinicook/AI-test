@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from openai import (
     APIConnectionError,
@@ -64,7 +65,7 @@ class OpenAIProvider(BaseProvider):
         self,
         messages: list[dict[str, str]],
         model: str = "gpt-4o",
-        **kwargs,
+        **kwargs: Any,
     ) -> str:
         """异步发送消息并返回 LLM 回复（带重试）。"""
         return await self._complete_with_retry(
@@ -86,7 +87,7 @@ class OpenAIProvider(BaseProvider):
         self,
         messages: list[dict[str, str]],
         model: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> str:
         response = await self._client.chat.completions.create(
             model=model,

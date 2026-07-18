@@ -14,11 +14,6 @@ from __future__ import annotations
 from .base import BaseProvider
 from .openai import OpenAIProvider
 
-try:
-    from .anthropic import AnthropicProvider
-except ImportError:
-    AnthropicProvider = None  # anthropic SDK 未安装时跳过
-
 _registry: dict[str, type[BaseProvider]] = {}
 
 
@@ -50,7 +45,7 @@ def list_all() -> list[str]:
     return sorted(_registry.keys())
 
 
-def create(name: str, **kwargs) -> BaseProvider:
+def create(name: str, **kwargs: object) -> BaseProvider:
     """按名字创建 Provider 实例。"""
     cls = get(name)
     return cls(**kwargs)
@@ -58,7 +53,11 @@ def create(name: str, **kwargs) -> BaseProvider:
 
 register("openai", OpenAIProvider)
 
-if AnthropicProvider is not None:
+try:
+    from .anthropic import AnthropicProvider
+except ImportError:
+    pass
+else:
     register("anthropic", AnthropicProvider)
 
 __all__ = ["BaseProvider", "OpenAIProvider", "register", "get", "list_all", "create"]

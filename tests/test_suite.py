@@ -3,17 +3,15 @@
 import pytest
 from pydantic import ValidationError
 
-from eval_harness.model.suite import (
-    EvaluatorConfig,
-    Message,
-    TestCase,
-    TestInput,
-    TestSuite,
-)
 from eval_harness.model.result import (
     CaseResult,
     EvalResult,
     SuiteResult,
+)
+from eval_harness.model.suite import (
+    EvaluatorConfig,
+    Message,
+    TestInput,
 )
 
 

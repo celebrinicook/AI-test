@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..base import BaseEvaluator
 
@@ -38,11 +38,10 @@ class JSONSchemaEvaluator(BaseEvaluator):
         "不需要评审 LLM，纯规则校验。"
     )
 
-    def __init__(self):
-        # 不需要 judge_provider
-        pass
+    def __init__(self, schema: dict[str, Any] | None = None):
+        self._schema = schema or {}
 
-    async def evaluate(self, case: "TestCase", actual_output: str) -> dict:
+    async def evaluate(self, case: TestCase, actual_output: str) -> dict[str, Any]:
         """异步执行 JSON Schema 校验。
 
         Args:
@@ -52,17 +51,7 @@ class JSONSchemaEvaluator(BaseEvaluator):
         Returns:
             {"score": float, "reason": str, "details": {...}}
         """
-        # 从 evaluator 配置中获取 schema
-        # YAML 写法:
-        #   - type: json-validator
-        #     params:
-        #       schema:
-        #         type: object
-        #         required: [name, age]
-        #         properties:
-        #           name: {type: string}
-        #           age: {type: number}
-        schema = case.evaluators[0].params.get("schema", {}) if case.evaluators else {}
+        schema = self._schema
 
         # 1. 检查是否是合法 JSON
         try:
@@ -130,8 +119,11 @@ class JSONSchemaEvaluator(BaseEvaluator):
                                 )
 
         score = 1.0 if not violations else 0.0
-        reason = "JSON 结构完全符合 schema" if not violations else \
-                 "JSON 结构不符合 schema: " + "; ".join(violations)
+        reason = (
+            "JSON 结构完全符合 schema"
+            if not violations
+            else "JSON 结构不符合 schema: " + "; ".join(violations)
+        )
 
         return {
             "score": score,

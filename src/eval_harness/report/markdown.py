@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from eval_harness.model.result import SuiteResult
 
@@ -33,7 +33,7 @@ def generate_markdown(result: SuiteResult) -> str:
     Returns:
         Markdown 字符串，可直接写入 .md 文件。
     """
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     lines: list[str] = []
 
     lines.append(f"# EvalHarness Report: {result.suite_name}")
@@ -41,10 +41,7 @@ def generate_markdown(result: SuiteResult) -> str:
     lines.append(f"**生成时间:** {now}")
     lines.append(f"**被测模型:** `{result.model}` via `{result.provider}`")
     lines.append(f"**总分:** {result.overall_score:.2f}")
-    lines.append(
-        f"**通过率:** {result.passed_count}/{result.total_count} "
-        f"({result.pass_rate:.0%})"
-    )
+    lines.append(f"**通过率:** {result.passed_count}/{result.total_count} ({result.pass_rate:.0%})")
     lines.append("")
 
     lines.append("## 📊 摘要")
@@ -53,8 +50,7 @@ def generate_markdown(result: SuiteResult) -> str:
     lines.append("|---|------|------|------|")
     for i, cr in enumerate(result.case_results, 1):
         lines.append(
-            f"| {i} | {cr.case_name} | {cr.overall_score:.2f} | "
-            f"{_status_icon(cr.passed)} |"
+            f"| {i} | {cr.case_name} | {cr.overall_score:.2f} | {_status_icon(cr.passed)} |"
         )
     lines.append("")
     lines.append("---")

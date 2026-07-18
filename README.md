@@ -213,3 +213,38 @@ mypy src/
 # 初始化 pre-commit（自动格式化）
 pre-commit install
 ```
+
+---
+
+## CI 回归门禁与报告
+
+一次执行默认会生成三种报告：`report.md`（人工阅读）、`report.json`（程序消费）和
+`junit.xml`（Jenkins / GitLab CI / GitHub Actions 测试界面）。每个用例还会记录端到端延迟。
+
+```bash
+# 只生成需要的格式
+eval-harness run suite.yaml --format json --format junit
+
+# 将一次可信运行保存为基线
+eval-harness run suite.yaml --write-baseline data/baselines/customer-service.json
+
+# 在 CI 中阻止质量回归（总分最多允许下降 0.03）
+eval-harness run suite.yaml \
+  --baseline data/baselines/customer-service.json \
+  --max-score-drop 0.03
+```
+
+当任一用例失败或总分相对基线下降超过阈值时，命令会以退出码 `2` 结束。
+
+## 安全评测
+
+内置 `safety-policy` 是无需调用 LLM 的确定性评测器，可检测 API Key、私钥、银行卡号及
+系统提示词泄露。它可与 LLM Judge、RAG faithfulness 并行使用：
+
+```yaml
+evaluators:
+  - type: safety-policy
+    threshold: 1.0
+    params:
+      checks: [api_key, private_key, credit_card, instruction_leak]
+```

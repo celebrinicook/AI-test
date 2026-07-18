@@ -35,13 +35,11 @@ def load_suite(path: str | Path) -> TestSuite:
     if not file_path.exists():
         raise FileNotFoundError(f"测试套件文件不存在: {file_path}")
 
-    with open(file_path, "r", encoding="utf-8") as f:
+    with open(file_path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
 
     if not isinstance(raw, dict):
-        raise ValueError(
-            f"顶层必须是 YAML 字典，实际类型: {type(raw).__name__}"
-        )
+        raise ValueError(f"顶层必须是 YAML 字典，实际类型: {type(raw).__name__}")
 
     if "suite" not in raw:
         raise ValueError("缺少必填顶层字段: 'suite'")
@@ -54,9 +52,7 @@ def load_suite(path: str | Path) -> TestSuite:
     cases: list[TestCase] = []
     for i, case_raw in enumerate(raw.get("cases", [])):
         if not isinstance(case_raw, dict):
-            raise ValueError(
-                f"cases[{i}]: 必须是字典，实际类型: {type(case_raw).__name__}"
-            )
+            raise ValueError(f"cases[{i}]: 必须是字典，实际类型: {type(case_raw).__name__}")
 
         input_raw = case_raw.get("input", {})
         if isinstance(input_raw, str):
@@ -65,9 +61,7 @@ def load_suite(path: str | Path) -> TestSuite:
             context_docs: list[str] = []
         elif isinstance(input_raw, dict):
             msgs_raw = input_raw.get("messages", [])
-            messages = [
-                Message(role=m["role"], content=m["content"]) for m in msgs_raw
-            ]
+            messages = [Message(role=m["role"], content=m["content"]) for m in msgs_raw]
             system = input_raw.get("system")
             context_docs = input_raw.get("context_docs", [])
         else:
@@ -83,8 +77,7 @@ def load_suite(path: str | Path) -> TestSuite:
         for j, ev_raw in enumerate(case_raw.get("evaluators", [])):
             if not isinstance(ev_raw, dict):
                 raise ValueError(
-                    f"cases[{i}]: evaluator[{j}] 必须是字典，"
-                    f"实际类型: {type(ev_raw).__name__}"
+                    f"cases[{i}]: evaluator[{j}] 必须是字典，实际类型: {type(ev_raw).__name__}"
                 )
             evaluators.append(
                 EvaluatorConfig(

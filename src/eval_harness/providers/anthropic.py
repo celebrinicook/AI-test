@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 from anthropic import Anthropic as AnthropicSync
 from anthropic import (
@@ -62,7 +63,7 @@ class AnthropicProvider(BaseProvider):
         self,
         messages: list[dict[str, str]],
         model: str = "claude-sonnet-4-20250514",
-        **kwargs,
+        **kwargs: Any,
     ) -> str:
         # Anthropic 的 message API 要求 system 从 messages 里拆出来
         system: str | None = None
@@ -86,13 +87,19 @@ class AnthropicProvider(BaseProvider):
         before_sleep=before_sleep_log(logger, logging.WARNING),
         reraise=True,
     )
-    async def _complete_with_retry(self, model: str, system: str | None, messages: list[dict], **kwargs) -> str:
+    async def _complete_with_retry(
+        self,
+        model: str,
+        system: str | None,
+        messages: list[dict[str, str]],
+        **kwargs: Any,
+    ) -> str:
         # 使用同步 client，用 asyncio.to_thread 避免阻塞
         def _call() -> str:
             msg = self._client.messages.create(
                 model=model,
                 system=system,
-                messages=messages,  # type: ignore
+                messages=messages,
                 **kwargs,
             )
             # 提取文本内容

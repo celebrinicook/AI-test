@@ -24,9 +24,7 @@ cases:
           rubric: "回复是否友好？"
         threshold: 0.5
 """
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".yaml", delete=False, encoding="utf-8"
-    ) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False, encoding="utf-8") as f:
         f.write(yaml_content)
         tmp_path = f.name
 
@@ -69,9 +67,7 @@ cases:
     expected: "答案应为 2"
     evaluators: []
 """
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".yaml", delete=False, encoding="utf-8"
-    ) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False, encoding="utf-8") as f:
         f.write(yaml_content)
         tmp_path = f.name
 
@@ -95,9 +91,7 @@ def test_load_missing_file():
 def test_load_missing_suite_key():
     """顶层缺少 'suite' 键应抛出 ValueError。"""
     yaml_content = "model: gpt-4o\ncases: []\n"
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".yaml", delete=False, encoding="utf-8"
-    ) as f:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False, encoding="utf-8") as f:
         f.write(yaml_content)
         tmp_path = f.name
 

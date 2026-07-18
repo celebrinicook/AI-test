@@ -4,17 +4,17 @@
 工具函数（如 YAML 加载）在 ../io/ 下。
 """
 
+from .result import (
+    CaseResult,
+    EvalResult,
+    SuiteResult,
+)
 from .suite import (
     EvaluatorConfig,
     Message,
     TestCase,
     TestInput,
     TestSuite,
-)
-from .result import (
-    CaseResult,
-    EvalResult,
-    SuiteResult,
 )
 
 __all__ = [

@@ -2,13 +2,13 @@
 
 import pytest
 
-from eval_harness.evaluators import list_all as list_evaluators
 from eval_harness.evaluators import get as get_evaluator
+from eval_harness.evaluators import list_all as list_evaluators
 from eval_harness.evaluators import register as register_evaluator
 from eval_harness.evaluators.base import BaseEvaluator
 from eval_harness.providers import create as create_provider
-from eval_harness.providers import list_all as list_providers
 from eval_harness.providers import get as get_provider
+from eval_harness.providers import list_all as list_providers
 from eval_harness.providers import register as register_provider
 from eval_harness.providers.base import BaseProvider
 
